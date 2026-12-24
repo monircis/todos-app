@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Todos · Todo App</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Top bar: app name + logged-in user + logout -->
+  <header class="topbar">
+    <div class="brand"><span class="logo small">✓</span> Todo App</div>
+    <div class="user">
+      <img id="user-picture" class="avatar" alt="" referrerpolicy="no-referrer" hidden />
+      <span id="user-name"></span>
+      <a href="/logout" class="btn btn-ghost">Log out</a>
+    </div>
+  </header>
+
+  <main class="container">
+    <h1>My todos</h1>
+    <p id="summary" class="subtitle">Loading…</p>
+
+    <!-- Form: add a new todo -->
+    <form id="add-form" class="add-form">
+      <input id="add-input" type="text" placeholder="What do you need to do?" maxlength="200" required autocomplete="off" />
+      <!-- Category dropdown: the options are added by app.js -->
+      <select id="add-category" aria-label="Category"></select>
+      <button type="submit" class="btn btn-primary">Add</button>
+    </form>
+
+    <!-- Filter buttons: by status -->
+    <div class="filters" role="tablist">
+      <button class="filter active" data-filter="all">All</button>
+      <button class="filter" data-filter="active">Active</button>
+      <button class="filter" data-filter="done">Done</button>
+    </div>
+
+    <!-- Filter buttons: by category (added by app.js) -->
+    <div id="category-filters" class="filters category-filters"></div>
+
+    <!-- The todo items are added here by app.js -->
+    <ul id="todo-list" class="todo-list"></ul>
+
+    <div id="empty" class="empty" hidden>
+      <div class="empty-icon">📝</div>
+      <p>Nothing here yet. Add your first todo above!</p>
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
