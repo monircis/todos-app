@@ -1,162 +1,266 @@
-# Todo App
+# Todo API
 
-A simple todo list web app built with **Node.js**, **Express** and **MongoDB**. Users sign in with their **Google account** (OAuth 2.0), and each user sees only their own todos.
+A REST API for managing todos and their categories, built with **Node.js**, **Express 5** and **MongoDB** (Mongoose). It includes interactive Swagger documentation and can be exported as a Postman collection.
+
+> **Important:** The API has no authentication. Anyone who can reach the server can read and change all data. Add authentication before exposing it publicly.
+
+## Contents
+
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+- [Usage walkthrough](#usage-walkthrough)
+- [API reference](#api-reference)
+- [API documentation (Swagger)](#api-documentation-swagger)
+- [Postman collection](#postman-collection)
+- [Project structure](#project-structure)
+- [How a request is processed](#how-a-request-is-processed)
+- [Security](#security)
+- [Known limitations](#known-limitations)
+- [Troubleshooting](#troubleshooting)
 
 ## Features
 
-- Sign in with Google (OAuth 2.0 authorization code flow, with a `state` check against CSRF)
-- Add, edit, complete and delete todos
-- Put todos in categories: Personal, Work, Shopping, Health, Other
-- Filter by status (All / Active / Done) and by category
-- Sessions are stored in MongoDB, so users stay logged in after a server restart (cookie lasts 1 day)
+- Create, list, update and delete todos
+- Create, list, rename and delete categories
+- Renaming a category also updates the todos that use it
+- Categories that are in use can't be deleted
+- Interactive API documentation with Swagger UI
+- Security headers, CORS allowlist, rate limiting and request size limit
+- Errors returned as JSON in one consistent format
 
 ## Tech stack
 
-| Part      | Technology                                  |
-| --------- | ------------------------------------------- |
-| Server    | Node.js, Express 5                          |
-| Database  | MongoDB with Mongoose                       |
-| Sessions  | express-session + connect-mongo             |
-| Login     | Google OAuth 2.0 / OpenID Connect           |
-| Front end | Plain HTML, CSS and JavaScript (no framework) |
+| Package              | Purpose                             |
+| -------------------- | ----------------------------------- |
+| `express`            | Web server and routing              |
+| `mongoose`           | MongoDB models and queries          |
+| `helmet`             | Security headers                    |
+| `cors`               | Cross-origin access control         |
+| `express-rate-limit` | Request limit per IP address        |
+| `swagger-ui-express` | Serves the API documentation page   |
 
-## Requirements
+## Getting started
 
-- [Node.js](https://nodejs.org/) **20.6 or newer** (the scripts use the built-in `--env-file` flag)
+### Requirements
+
+- [Node.js](https://nodejs.org/) **22 or newer** (required by `helmet`)
 - [MongoDB](https://www.mongodb.com/), running locally or in MongoDB Atlas
-- A Google Cloud project with an OAuth client ID
 
-## Setup
+### Installation
 
-### 1. Install dependencies
+1. Install the dependencies from the project folder:
 
-```bash
-npm install
-```
-
-### 2. Create a Google OAuth client
-
-1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create (or pick) a project.
-2. Go to **APIs & Services → OAuth consent screen** and set it up.
-3. Go to **APIs & Services → Credentials → Create credentials → OAuth client ID**.
-4. Choose **Web application**.
-5. Under **Authorized redirect URIs**, add exactly:
-
-   ```
-   http://localhost:3000/auth/google/callback
+   ```bash
+   npm install
    ```
 
-   If you use a different `PORT`, change `3000` to match.
-6. Copy the **Client ID** and **Client secret**.
+2. Create your `.env` file from the example:
 
-### 3. Create a `.env` file
+   ```bash
+   cp example.env .env
+   ```
 
-Create a file named `.env` in the project root:
+3. Set the values in `.env`:
 
-```env
-PORT=3000
-MONGODB_URI=mongodb://127.0.0.1:27017/todo-app
-GOOGLE_CLIENT_ID=your-client-id
-GOOGLE_CLIENT_SECRET=your-client-secret
-SESSION_SECRET=change-me-to-a-long-random-string
+   | Variable       | Description                                                                           | Example                              |
+   | -------------- | ------------------------------------------------------------------------------------- | ------------------------------------ |
+   | `PORT`         | Port the server listens on (default `3000`)                                           | `3000`                               |
+   | `MONGODB_URI`  | MongoDB connection string                                                             | `mongodb://127.0.0.1:27017/todo-app` |
+   | `CORS_ORIGINS` | Websites allowed to call the API from a browser, separated by commas, no trailing `/` | `http://localhost:5173`              |
+
+4. Make sure MongoDB is running, then start the server:
+
+   ```bash
+   npm start      # normal start
+   npm run dev    # restarts automatically when files change
+   ```
+
+5. Open <http://localhost:3000/api-docs> to confirm that it works.
+
+## Usage walkthrough
+
+No categories are added automatically, so create one before using it in a todo. The commands below use Bash syntax. On Windows, use Git Bash, Swagger UI or Postman.
+
+1. **Create the default category**, `Personal`:
+
+   ```bash
+   curl -X POST http://localhost:3000/categories -H "Content-Type: application/json" -d '{"name":"Personal"}'
+   ```
+
+2. **Create a todo** in that category. Use the category's name, not its id:
+
+   ```bash
+   curl -X POST http://localhost:3000/todos -H "Content-Type: application/json" -d '{"title":"Buy milk","category":"Personal"}'
+   ```
+
+3. **List all todos** and copy the `_id` of the new one:
+
+   ```bash
+   curl http://localhost:3000/todos
+   ```
+
+4. **Mark it as completed**, replacing `<id>`:
+
+   ```bash
+   curl -X PUT http://localhost:3000/todos/<id> -H "Content-Type: application/json" -d '{"completed":true}'
+   ```
+
+5. **Delete it**:
+
+   ```bash
+   curl -X DELETE http://localhost:3000/todos/<id>
+   ```
+
+## API reference
+
+Base URL: `http://localhost:3000`
+
+### Todos
+
+| Method | Path         | Body (JSON)                                 | Success response     |
+| ------ | ------------ | ------------------------------------------- | -------------------- |
+| GET    | `/todos`     | –                                           | `200` + all todos    |
+| POST   | `/todos`     | `{ "title": "...", "category": "Work" }`    | `201` + the new todo |
+| PUT    | `/todos/:id` | Any of `title`, `completed`, `category`     | `200` + updated todo |
+| DELETE | `/todos/:id` | –                                           | `204`, no content    |
+
+- `title` is required when creating a todo.
+- `category` is optional and defaults to `Personal`. If sent, it must match a saved category name exactly, including upper and lower case.
+
+### Categories
+
+| Method | Path              | Body (JSON)           | Success response           |
+| ------ | ----------------- | --------------------- | -------------------------- |
+| GET    | `/categories`     | –                     | `200` + all categories     |
+| POST   | `/categories`     | `{ "name": "Study" }` | `201` + the new category   |
+| PUT    | `/categories/:id` | `{ "name": "Study" }` | `200` + renamed category   |
+| DELETE | `/categories/:id` | –                     | `204`, no content          |
+
+- `name` is required and can have up to 50 characters.
+- Names must be unique, ignoring upper and lower case (`Work` and `work` count as the same).
+- The default category, `Personal`, can't be renamed or deleted.
+
+### Errors
+
+Errors use this format:
+
+```json
+{ "error": "Todo not found" }
 ```
 
-| Variable               | Description                                         |
-| ---------------------- | --------------------------------------------------- |
-| `PORT`                 | Port the server listens on (default `3000`)         |
-| `MONGODB_URI`          | MongoDB connection string                           |
-| `GOOGLE_CLIENT_ID`     | OAuth client ID from Google Cloud Console           |
-| `GOOGLE_CLIENT_SECRET` | OAuth client secret from Google Cloud Console       |
-| `SESSION_SECRET`       | Long random string used to sign the session cookie  |
+| Status | Meaning                                                                                  |
+| ------ | ---------------------------------------------------------------------------------------- |
+| `400`  | Missing or invalid data, invalid JSON, or unknown category                               |
+| `404`  | Unknown route, invalid id, or no item with that id                                       |
+| `409`  | The category is in use and can't be deleted, or it is the default category               |
+| `413`  | The JSON body is larger than 100 KB                                                      |
+| `429`  | More than 100 requests in one minute                                                     |
+| `500`  | Unexpected server error                                                                  |
 
-You can generate a session secret with:
+## API documentation (Swagger)
 
-```bash
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
+With the server running, open <http://localhost:3000/api-docs> to read and try every endpoint. The documentation is written in [config/swagger.js](config/swagger.js); update that file whenever a route changes.
 
-> `.env` is listed in `.gitignore`. Never commit it.
+## Postman collection
 
-### 4. Run the app
+The collection is generated from the Swagger definition. The server doesn't need to be running.
 
-```bash
-npm start      # normal start
-npm run dev    # restarts automatically when files change
-```
+1. Export the definition to `openapi.json`:
 
-Open <http://localhost:3000> and sign in with Google.
+   ```bash
+   node -e "require('fs').writeFileSync('openapi.json', JSON.stringify(require('./config/swagger'), null, 2))"
+   ```
+
+2. Convert it to a Postman collection:
+
+   ```bash
+   npx -p openapi-to-postmanv2 openapi2postmanv2 -s openapi.json -o postman_collection.json -p
+   ```
+
+3. In Postman, click **Import** and choose `postman_collection.json`.
+4. In the collection's **Variables** tab, change `baseUrl` from `/` to `http://localhost:3000` and save.
+
+Run both commands again after changing `config/swagger.js`.
 
 ## Project structure
 
 ```
 todo-app/
-├── index.js                 # App entry: middleware, routes, DB connect, server start
+├── index.js                     # Entry point: middleware, routes, database, server start
+├── package.json                 # Dependencies and npm scripts
+├── example.env                  # Template for .env
 ├── config/
-│   ├── db.js                # MongoDB connection
-│   └── session.js           # Session setup (stored in MongoDB)
+│   ├── db.js                    # MongoDB connection
+│   └── swagger.js               # API description shown at /api-docs
 ├── controllers/
-│   ├── authController.js    # Google OAuth login, /me, logout
-│   ├── pageController.js    # Serves the login and todo pages
-│   └── todoController.js    # Todo CRUD logic
+│   ├── categoryController.js    # Category request handling
+│   └── todoController.js        # Todo request handling
+├── helpers/
+│   └── categoryHelper.js        # Category name checks used by the controllers
 ├── middleware/
-│   └── requireLogin.js      # Blocks requests from users who are not logged in
+│   ├── errorHandler.js          # JSON errors for unknown routes and failures
+│   ├── security.js              # Security headers, CORS, rate limit, body size limit
+│   └── validateId.js            # Returns 404 for an invalid id in the URL
 ├── models/
-│   ├── Todo.js              # Todo schema and the list of categories
-│   └── User.js              # User schema (Google profile)
-├── routes/
-│   ├── authRoutes.js
-│   ├── pageRoutes.js
-│   └── todoRoutes.js
-├── views/
-│   ├── login.html           # Login page
-│   └── todos.html           # Todo list page
-└── public/
-    ├── app.js               # Front-end logic
-    └── style.css            # Styles
+│   ├── Category.js              # Category schema and unique name index
+│   └── Todo.js                  # Todo schema
+└── routes/
+    ├── index.js                 # Registers all routes and /api-docs
+    ├── categoryRoutes.js        # /categories routes
+    └── todoRoutes.js            # /todos routes
 ```
 
-## Routes
+## How a request is processed
 
-### Pages and auth
+At startup, `index.js` connects to MongoDB first and only then starts listening. If the connection fails, the process exits with an error message.
 
-| Method | Path                    | Description                                      |
-| ------ | ----------------------- | ------------------------------------------------ |
-| GET    | `/`                     | Todo page (redirects to `/login` if logged out)  |
-| GET    | `/login`                | Login page                                       |
-| GET    | `/auth/google`          | Starts Google login                              |
-| GET    | `/auth/google/callback` | Google redirects here after login                |
-| GET    | `/me`                   | Current user as JSON (login required)            |
-| GET    | `/logout`               | Logs out and redirects to `/login`               |
+Each request then goes through these steps:
 
-### Todo API
+1. **Security** (`middleware/security.js`): adds security headers, applies the CORS rules, checks the rate limit and reads the JSON body.
+2. **Routing** (`routes/`): `routes/index.js` passes the request to the matching route file.
+3. **Id check** (`middleware/validateId.js`): for `/:id` routes, rejects ids that aren't valid MongoDB ids.
+4. **Controller** (`controllers/`): checks the input, using `helpers/` for category names, and runs the operation.
+5. **Model** (`models/`): applies the schema and reads or writes MongoDB.
+6. **Response**: the controller sends the result as JSON. Unknown routes and errors go to `middleware/errorHandler.js`.
 
-All `/todos` routes need a logged-in user. Without one they return `401`.
+### Adding a new resource
 
-| Method | Path                | Body (JSON)                              | Response                   |
-| ------ | ------------------- | ---------------------------------------- | -------------------------- |
-| GET    | `/todos`            | –                                        | Your todos                 |
-| GET    | `/todos/categories` | –                                        | List of allowed categories |
-| POST   | `/todos`            | `{ "title": "...", "category": "Work" }` | `201` + the new todo       |
-| PUT    | `/todos/:id`        | Any of `title`, `completed`, `category`  | The updated todo           |
-| DELETE | `/todos/:id`        | –                                        | `204 No Content`           |
+1. Create a schema in `models/`.
+2. Create the request handlers in `controllers/`.
+3. Create a route file in `routes/` and register it in `routes/index.js`.
+4. Describe the endpoints in `config/swagger.js`.
 
-`title` is required when creating a todo. `category` is optional and defaults to `Personal`. An unknown category returns `400`, and a todo that doesn't exist (or belongs to someone else) returns `404`.
+## Security
 
-## Customizing categories
+| Protection             | What it does                                                                          | Where                                              |
+| ---------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Security headers       | Helmet sets protective HTTP headers and removes `X-Powered-By`                        | `middleware/security.js`                           |
+| CORS allowlist         | Browsers only let the websites in `CORS_ORIGINS` read responses                       | `middleware/security.js`                           |
+| Rate limiting          | 100 requests per minute for each IP address, then `429`                               | `middleware/security.js`                           |
+| Request size limit     | Rejects JSON bodies larger than 100 KB with `413`                                     | `middleware/security.js`                           |
+| Id validation          | Rejects invalid ids before they reach the database                                    | `middleware/validateId.js`                         |
+| Input checks           | Category names must be text, which blocks MongoDB query objects; schemas check types  | `helpers/categoryHelper.js`, `models/`             |
+| Safe error messages    | Unexpected errors are logged on the server; clients only see a general message        | `middleware/errorHandler.js`                       |
+| Secrets outside code   | Connection details are kept in `.env`, which Git ignores                              | `.env`, `.gitignore`                               |
 
-The categories are defined in one place, [models/Todo.js](models/Todo.js):
+CORS only affects browsers. It doesn't stop tools such as curl or Postman, and it doesn't replace authentication.
 
-```js
-const CATEGORIES = ["Personal", "Work", "Shopping", "Health", "Other"];
-```
+## Known limitations
 
-Edit this list and restart the server. The page loads the categories from the API, so the dropdowns and filter buttons update on their own.
+- There is no authentication or per-user data.
+- `GET /todos` and `GET /categories` return everything, without pagination or filtering.
+- Creating or renaming a category to a name that already exists is blocked, but returns a general `500` error.
+- Rate limit counts are kept in memory, so they reset on restart and aren't shared between server instances.
+- There are no automated tests.
 
-## How Google login works
+## Troubleshooting
 
-1. `/auth/google` creates a random `state`, saves it in the session and redirects the user to Google.
-2. The user signs in, and Google redirects back to `/auth/google/callback` with a `code` and the `state`.
-3. The server checks that `state` matches, then exchanges the `code` for an access token.
-4. It uses the token to fetch the user's Google profile.
-5. It finds or creates the user in MongoDB.
-6. It starts a fresh session with the user's ID, and the user is now logged in.
+| Problem                                    | Solution                                                                                     |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `Could not start the server` on startup    | Check that MongoDB is running and that `MONGODB_URI` is correct                              |
+| `.env: not found` on startup               | Create `.env` from `example.env`                                                             |
+| `EADDRINUSE` on startup                    | Another program is using the port; change `PORT` in `.env`                                   |
+| `Unknown category` when creating a todo    | Create the category first and match its name exactly                                         |
+| CORS error in the browser                  | Add the website's address to `CORS_ORIGINS`, without a trailing `/`, and restart the server  |
+| Postman requests fail to connect           | Set the collection's `baseUrl` variable to `http://localhost:3000`                           |

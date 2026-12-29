@@ -1,25 +1,20 @@
 const express = require("express");
-const path = require("path");
 
 const connectDB = require("./config/db");
-const sessionMiddleware = require("./config/session");
-
-const pageRoutes = require("./routes/pageRoutes");
-const authRoutes = require("./routes/authRoutes");
-const todoRoutes = require("./routes/todoRoutes");
+const security = require("./middleware/security");
+const { notFound, errorHandler } = require("./middleware/errorHandler");
+const routes = require("./routes");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// ---------- Middleware (runs on every request) ----------
-app.use(express.json()); // read JSON request bodies into req.body
-app.use(express.static(path.join(__dirname, "public"))); // style.css, app.js
-app.use(sessionMiddleware); // req.session = who is logged in
+app.use(security); // headers, CORS, rate limit, JSON body size limit
 
-// ---------- Routes ----------
-app.use("/", pageRoutes); // GET / and /login
-app.use("/", authRoutes); // /auth/google, /auth/google/callback, /me, /logout
-app.use("/todos", todoRoutes); // GET, POST, PUT, DELETE /todos
+app.use("/", routes); // all routes are in routes/index.js
+
+// Keep these two last
+app.use(notFound);
+app.use(errorHandler);
 
 // ---------- Connect to MongoDB, then start the server ----------
 connectDB()
@@ -29,6 +24,6 @@ connectDB()
     });
   })
   .catch((err) => {
-    console.error("Could not connect to MongoDB:", err.message);
+    console.error("Could not start the server:", err.message);
     process.exit(1);
   });
